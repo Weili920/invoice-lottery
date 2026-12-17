@@ -1,0 +1,771 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="color-scheme" content="dark">
+<title>Invoice Lottery</title>
+<style>
+  :root {
+    --bg: #0e1014;           /* = main.cpp kBg */
+    --card: #1b1e25;
+    --card2: #22262e;
+    --line: #2a2e36;
+    --ink: #e8ebf0;
+    --muted: #8a909b;
+    --good: #7fd4a4;
+    --gold: #f2c14e;
+    --red: #ea5b4f;
+    --red-ink: #ff8f85;
+  }
+  * { box-sizing: border-box; }
+  html, body { height: 100%; }
+  body { margin: 0; display: flex; flex-direction: column; background: var(--bg); color: var(--ink); cursor: default;
+         -webkit-user-select: none; user-select: none;
+         font: 14px/1.5 "Segoe UI Variable Text", "Segoe UI", "Microsoft JhengHei UI", "Microsoft JhengHei", sans-serif; }
+  body.loading { visibility: hidden; }
+  button, input, select { font: inherit; color: inherit; }
+  [hidden] { display: none !important; }
+  :focus-visible { outline: 2px solid var(--gold); outline-offset: 2px; }
+  select { padding: 4px 8px; border-radius: 8px; border: 1px solid var(--line); background: #15181d; cursor: pointer; }
+  select option { background: var(--card); }
+  .btn { padding: 4px 12px; border-radius: 8px; border: 1px solid var(--line); background: var(--card2); cursor: pointer; }
+  .btn:hover:not(:disabled) { border-color: #3a404b; background: #282c35; }
+  .btn:disabled { opacity: .4; cursor: default; }
+  .btn.x { width: 26px; padding: 0; line-height: 24px; color: var(--muted); }
+  .link { padding: 0; border: 0; background: none; color: var(--muted); text-decoration: underline; text-underline-offset: 3px; cursor: pointer; font-size: 12px; }
+  .link:hover { color: var(--ink); }
+  .link.armed { color: var(--red-ink); }
+
+  header { display: flex; align-items: center; gap: 10px; padding: 12px 18px 10px; }
+  header h1 { margin: 0 14px 0 0; font-size: 16px; font-weight: 650; }
+  header .grow { flex: 1; }
+  main { flex: 1; min-height: 0; display: grid; grid-template-columns: clamp(340px, 40vw, 430px) minmax(0, 1fr); gap: 14px; padding: 0 18px 10px; }
+  footer { display: flex; align-items: center; gap: 10px; padding: 0 18px 10px; font-size: 12px; color: var(--muted); }
+  footer .grow { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  #status { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  #status.bad { color: var(--red-ink); }
+  footer .btn { flex: none; }
+
+  .panel { display: flex; flex-direction: column; min-height: 0; overflow: auto; padding: 14px 20px 14px; background: var(--card); border: 1px solid var(--line); border-radius: 14px; }
+  .panel > * { flex-shrink: 0; }
+  h2 { margin: 0 0 12px; font-size: 15px; font-weight: 650; }
+  h2 small { margin-left: 8px; font-size: 13px; font-weight: 400; color: var(--muted); }
+  .lbl { display: block; margin: 0 0 6px; font-size: 13px; color: var(--muted); }
+  .digits { padding: 4px 10px; border-radius: 12px; border: 1px solid #3a404b; background: #12151a; text-align: center;
+            font-family: "Cascadia Mono", Consolas, "Segoe UI", monospace; font-variant-numeric: tabular-nums;
+            -webkit-user-select: text; user-select: text; }
+  .digits::placeholder { color: #3d434e; }
+  .digits:focus { outline: none; border-color: var(--gold); box-shadow: 0 0 0 3px rgba(242,193,78,.18); }
+  #last3 { width: 100%; font-size: 52px; line-height: 1.15; letter-spacing: .3em; padding-left: .3em; }
+  #last3::selection { background: rgba(242,193,78,.22); }
+  #more { margin-top: 14px; }
+  .full { display: flex; align-items: center; flex-wrap: wrap; gap: 4px; }
+  #first5 { width: 150px; font-size: 26px; letter-spacing: .1em; }
+  #tail { font: 26px "Cascadia Mono", Consolas, monospace; letter-spacing: .1em; color: var(--gold); padding: 4px 2px; }
+  .full .btn { margin-left: auto; }
+  .result { margin-top: 14px; padding: 12px 14px; min-height: 86px; border-radius: 12px; background: #15181d; border: 1px solid var(--line); }
+  .result b { display: block; font-size: 22px; line-height: 1.3; font-weight: 650; }
+  .result span { display: block; margin-top: 4px; font-size: 13px; color: var(--muted); }
+  .result.idle b { color: var(--muted); font-weight: 600; }
+  .result.miss b { color: var(--muted); }
+  .result.need { border-color: rgba(242,193,78,.45); }
+  .result.need b { color: var(--gold); }
+  .result.win { border-color: rgba(127,212,164,.55); background: #13201a; }
+  .result.win b { color: var(--good); font-size: 26px; }
+  .result.dup b { color: var(--gold); }
+  .tally { display: flex; align-items: baseline; flex-wrap: wrap; gap: 4px 12px; margin-top: 12px; font-size: 13px; }
+  .tally .link { margin-left: auto; }
+  .recent { margin-top: 14px; }
+  .recent h4 { margin: 0 0 6px; font-size: 12px; font-weight: 600; color: var(--muted); }
+  .chips { display: flex; flex-wrap: wrap; gap: 6px; }
+  .chip { display: inline-flex; align-items: baseline; gap: 6px; padding: 2px 8px; border-radius: 7px; background: #15181d; border: 1px solid var(--line); font-size: 12px; color: var(--muted); }
+  .chip.won { border-color: rgba(127,212,164,.5); color: var(--good); }
+  .warn { margin: 0 0 10px; padding: 6px 10px; border-radius: 8px; background: #2c2216; color: var(--gold); font-size: 13px; }
+  .hint { margin: 10px 0 0; font-size: 12px; color: var(--muted); }
+  .grow-v { flex: 1; }
+
+  #side { min-height: 0; overflow: auto; padding-right: 4px; display: flex; flex-direction: column; gap: 12px; }
+  .card { padding: 12px 16px 14px; border-radius: 12px; background: var(--card); border: 1px solid var(--line); }
+  .card h3 { display: flex; align-items: baseline; gap: 10px; margin: 0 0 4px; font-size: 14px; font-weight: 650; }
+  .card h3 .btn, .card h3 .right { margin-left: auto; font-size: 12px; font-weight: 400; }
+  .meta { margin: 0 0 8px; font-size: 12px; color: var(--muted); }
+  .meta.over { color: var(--red-ink); }
+  table { width: 100%; border-collapse: collapse; font-variant-numeric: tabular-nums; }
+  td { padding: 3px 0 3px 12px; vertical-align: baseline; white-space: nowrap; }
+  td:first-child { padding-left: 0; }
+  td.r { text-align: right; }
+  td.sub { color: var(--muted); font-size: 12px; white-space: normal; }
+  .num { font: 18px "Cascadia Mono", Consolas, monospace; letter-spacing: .06em; }
+  .num em { font-style: normal; color: var(--gold); }
+  .num.small { font-size: 14px; }
+  .rules { margin-top: 8px; display: grid; grid-template-columns: auto auto 1fr; gap: 1px 12px; font-size: 12px; color: var(--muted); }
+  .rules span:nth-child(3n+2) { text-align: right; color: var(--ink); }
+  .note { margin: 8px 0 0; font-size: 12px; color: var(--muted); }
+  .rec + .rec { margin-top: 10px; padding-top: 10px; border-top: 1px solid var(--line); }
+  .rechead { display: flex; align-items: baseline; flex-wrap: wrap; gap: 2px 12px; cursor: pointer; }
+  .rechead b { font-weight: 600; }
+  .rechead:hover b { text-decoration: underline; text-underline-offset: 3px; }
+  .rechead .due { margin-left: auto; font-size: 12px; color: var(--muted); }
+  .rechead .due.over { color: var(--red-ink); }
+  .rec.current .rechead b { color: var(--gold); }
+  .wrow { display: flex; align-items: center; gap: 12px; margin-top: 4px; padding-left: 14px; }
+  .wrow .pz { min-width: 5em; }
+  .wrow .amt { min-width: 6em; text-align: right; font-variant-numeric: tabular-nums; }
+  .wrow label { margin-left: auto; display: flex; align-items: center; gap: 4px; font-size: 13px; color: var(--muted); cursor: pointer; }
+  .wrow.done .pz, .wrow.done .amt, .wrow.done .num { opacity: .55; }
+  .opt { display: flex; gap: 10px; align-items: flex-start; padding: 4px 0; cursor: pointer; }
+  .opt input { margin-top: 4px; }
+  .opt span small { display: block; font-size: 12px; color: var(--muted); }
+  .opt.off { opacity: .45; cursor: default; }
+
+  #toast { position: fixed; left: 50%; bottom: 40px; transform: translateX(-50%); max-width: calc(100% - 24px); padding: 7px 14px;
+           border-radius: 9px; background: #23272f; border: 1px solid #3a404b; box-shadow: 0 6px 20px rgba(0,0,0,.4); }
+  #toast.bad { background: #3a1f22; border-color: rgba(240,104,106,.5); }
+</style>
+</head>
+<body class="loading">
+<header>
+  <h1 data-t="appName"></h1>
+  <label for="term" class="lbl" style="margin:0" data-t="term"></label>
+  <select id="term"></select>
+  <span class="grow"></span>
+  <select id="lang" aria-label="Language">
+    <option value="auto" data-t="langAuto"></option>
+    <option value="en">English</option>
+    <option value="zh-TW">繁體中文</option>
+  </select>
+</header>
+<main>
+  <section class="panel" id="check">
+    <h2><span data-t="checkTitle"></span><small id="checkTerm"></small></h2>
+    <p class="warn" id="termWarn" hidden></p>
+    <label class="lbl" for="last3" data-t="last3Label"></label>
+    <input id="last3" class="digits" type="text" inputmode="numeric" autocomplete="off" spellcheck="false" placeholder="000">
+    <div id="more" hidden>
+      <label class="lbl" for="first5" data-t="first5Label"></label>
+      <div class="full"><input id="first5" class="digits" type="text" inputmode="numeric" autocomplete="off" spellcheck="false" maxlength="5" placeholder="00000"><span id="tail"></span>
+        <button class="btn" id="cancel" data-t="cancel"></button></div>
+    </div>
+    <div class="result idle" id="result"><b id="resT"></b><span id="resS"></span></div>
+    <div class="tally"><span id="tally"></span><button class="link" id="clearTerm"></button></div>
+    <div class="recent" id="recent" hidden><h4 data-t="recentTitle"></h4><div class="chips" id="chips"></div></div>
+    <span class="grow-v"></span>
+    <p class="hint" data-t="hintWhere"></p>
+    <p class="hint" data-t="hintCloud"></p>
+  </section>
+  <section id="side">
+    <div class="card" id="numbers"></div>
+    <div class="card" id="record"></div>
+    <div class="card" id="settings">
+      <h3 data-t="hSettings"></h3>
+      <label class="opt"><input type="checkbox" id="notify"><span><span data-t="notify"></span><small data-t="notifySub"></small></span></label>
+      <label class="opt" id="autostartRow"><input type="checkbox" id="autostart"><span><span data-t="autostart"></span><small data-t="autostartSub"></small></span></label>
+    </div>
+  </section>
+</main>
+<footer>
+  <span id="status"></span>
+  <button class="btn" id="checkNow" data-t="checkNow"></button>
+  <span class="grow" id="foot"></span>
+</footer>
+<div id="toast" hidden></div>
+<script>
+'use strict';
+// ---------- core (pure: no DOM) ----------
+// tests/core.test.js runs this part (from the line above to the "page" line): keep it free of the
+// DOM and of chrome.webview. Don't change the two marker lines.
+const WORDS = {
+  en: {
+    appName: 'Invoice Lottery', langAuto: 'Same as Windows', term: 'Term',
+    checkTitle: 'Check receipts', last3Label: 'Last 3 digits of the receipt number', first5Label: 'Now the first 5 digits', cancel: 'Cancel',
+    rIdleT: 'Type the last 3 digits', rIdleS: 'You’ll know at once whether it may have won.',
+    rMissT: 'No prize', rMissS: '…{1} didn’t win. Type the next one.',
+    rSureT: 'The last 3 digits match: at least {1}!', rSureS: 'Type the first 5 digits to see if it won more.',
+    rMaybeT: 'The last 3 digits match the {1}', rMaybeS: 'Type the first 5 digits: all 8 must match to win.',
+    rWinT: 'Winner! {1}, {2}', rWinS: '{1} is in your record. Claim it {2}–{3}.', rWinOverS: '{1} is in your record, but the claim period ended {2}.',
+    rFullMissT: 'No prize', rFullMissS: '{1} didn’t win. Type the next one.',
+    rDupT: 'Already recorded', rDupS: '{1} ({2}) is in your record already.',
+    recentTitle: 'Just checked', chipMiss: 'no prize', chipDup: 'recorded already',
+    tally: 'This term: {1} checked, {2} won, {3}', tallyNone: 'This term: none checked yet', clearTerm: 'Clear this term', clearAsk: 'Click again to clear this term',
+    hintWhere: 'The receipt number is the 8 digits after the two letters.',
+    hintCloud: 'Cloud-invoice prizes aren’t covered here: check them in the Ministry of Finance’s app or e-invoice platform.',
+    hNumbers: 'Winning numbers', drawnOn: 'Drawn {1}', or: ' or ',
+    claimOpen: 'Claim {1}–{2} · {3} days left', claimLast: 'Claim {1}–{2} · today is the last day', claimBefore: 'Claim {1}–{2} · starts in {3} days', claimOver: 'The claim period ended {1}',
+    official: 'Official notice',
+    p_special: 'Special Prize', p_grand: 'Grand Prize', p_first: 'First Prize', p_second: 'Second Prize', p_third: 'Third Prize',
+    p_fourth: 'Fourth Prize', p_fifth: 'Fifth Prize', p_sixth: 'Sixth Prize', p_extra: 'Additional Sixth Prize',
+    rule8: 'all 8 digits', ruleFirst: 'last {1} digits of a First Prize number', ruleExtra: 'last 3 digits',
+    rulesNote: 'A receipt wins one prize: the highest. Prizes of {1} and up have 20% tax withheld.',
+    hRecord: 'Your record', recEmpty: 'Nothing yet. How many receipts you check, and the winners, are kept here.', recHead: '{1} checked · {2} won · {3}',
+    unclaimed: 'To claim: {1}', claimed: 'Claimed', remove: 'Remove', unknownPrize: '—',
+    recDue: 'Claim by {1}', recDueDays: 'Claim by {1} · {2} days left', recOver: 'Claim period over', recBefore: 'Claim from {1}',
+    hSettings: 'Settings', notify: 'Tell me when new numbers are out',
+    notifySub: 'Closing the window keeps the app in the tray, and a notification shows when the Ministry publishes the numbers. Off: closing the window quits.',
+    autostart: 'Start with Windows (in the tray)', autostartSub: 'Needs the notification on.', autostartFail: 'Couldn’t change starting with Windows',
+    checkNow: 'Check now', stChecking: 'Checking for new numbers…', stNever: 'Not checked yet', stOk: 'Checked {1}',
+    stFail: 'Couldn’t update ({1}, {2}); trying again later', stAwait: '{1} should be out: waiting for the Ministry to publish it',
+    today: 'today {1}', newDraw: 'New numbers: {1}', noDraws: 'No winning numbers yet.',
+    foot: 'v{1} · Numbers from the Ministry of Finance’s e-Tax portal; the Ministry’s notice is what counts.',
+    e_timeout: 'timed out', e_dns: 'server not found', e_connect: 'can’t connect', e_tls: 'secure connection failed', e_http: 'server answered {1}',
+    e_net: 'network error {1}', e_parse: 'couldn’t read the numbers', e_badurl: 'bad address',
+    money: 'NT${1}',
+  },
+  'zh-TW': {
+    appName: '統一發票對獎', langAuto: '跟隨 Windows', term: '期別',
+    checkTitle: '對獎', last3Label: '輸入發票號碼末 3 碼', first5Label: '再輸入前 5 碼', cancel: '取消',
+    rIdleT: '輸入末 3 碼', rIdleS: '打完馬上告訴你有沒有機會中獎。',
+    rMissT: '沒中', rMissS: '…{1} 沒中，直接輸入下一張。',
+    rSureT: '末 3 碼中了！至少 {1}', rSureS: '再輸入前 5 碼，看看有沒有中更大的獎。',
+    rMaybeT: '末 3 碼和{1}相同', rMaybeS: '輸入前 5 碼核對，8 碼全中才有獎。',
+    rWinT: '中獎了！{1} {2}', rWinS: '{1} 已記在對獎紀錄。領獎期間 {2}～{3}。', rWinOverS: '{1} 已記在對獎紀錄，但領獎期限 {2} 已過。',
+    rFullMissT: '沒中', rFullMissS: '{1} 沒中，直接輸入下一張。',
+    rDupT: '這張已經記過了', rDupS: '{1}（{2}）已在對獎紀錄裡。',
+    recentTitle: '剛才對過', chipMiss: '沒中', chipDup: '已記過',
+    tally: '這期已對 {1} 張，中 {2} 張，共 {3}', tallyNone: '這期還沒對過', clearTerm: '清除這期紀錄', clearAsk: '再按一次清除這期紀錄',
+    hintWhere: '發票號碼是 2 個英文字母後面的 8 位數字。',
+    hintCloud: '雲端發票專屬獎不在這裡對，請用財政部「統一發票兌獎」App 或電子發票平台。',
+    hNumbers: '中獎號碼', drawnOn: '{1} 開獎', or: '或',
+    claimOpen: '領獎 {1}～{2}，還有 {3} 天', claimLast: '領獎 {1}～{2}，今天是最後一天', claimBefore: '領獎 {1}～{2}，{3} 天後開始', claimOver: '領獎期限 {1} 已過',
+    official: '財政部公告',
+    p_special: '特別獎', p_grand: '特獎', p_first: '頭獎', p_second: '二獎', p_third: '三獎',
+    p_fourth: '四獎', p_fifth: '五獎', p_sixth: '六獎', p_extra: '增開六獎',
+    rule8: '8 碼全中', ruleFirst: '末 {1} 碼與頭獎相同', ruleExtra: '末 3 碼相同',
+    rulesNote: '同一張發票只能領一個獎（最高的）。中 {1}（含）以上扣繳 20% 所得稅。',
+    hRecord: '對獎紀錄', recEmpty: '還沒有紀錄。對過的張數和中獎的號碼會記在這裡。', recHead: '已對 {1} 張・中 {2} 張・{3}',
+    unclaimed: '待領：{1}', claimed: '已領', remove: '移除', unknownPrize: '—',
+    recDue: '領獎至 {1}', recDueDays: '領獎至 {1}，還有 {2} 天', recOver: '已過領獎期限', recBefore: '{1} 起領獎',
+    hSettings: '設定', notify: '開獎時通知我',
+    notifySub: '關閉視窗後程式留在系統匣，財政部公布號碼時跳出通知。關掉這項，關閉視窗就會結束程式。',
+    autostart: '登入 Windows 時自動啟動（在系統匣）', autostartSub: '要先開啟開獎通知。', autostartFail: '無法變更開機啟動',
+    checkNow: '立即檢查', stChecking: '正在檢查新號碼…', stNever: '還沒檢查', stOk: '{1} 檢查過',
+    stFail: '無法更新（{1}，{2}），稍後自動再試', stAwait: '{1} 應已開獎，等財政部公布中',
+    today: '今天 {1}', newDraw: '新的一期開獎了：{1}', noDraws: '還沒有中獎號碼。',
+    foot: 'v{1}・號碼來自財政部稅務入口網，實際以財政部公告為準',
+    e_timeout: '連線逾時', e_dns: '找不到伺服器', e_connect: '無法連線', e_tls: '安全連線失敗', e_http: '伺服器回應 {1}',
+    e_net: '網路錯誤 {1}', e_parse: '看不懂取得的資料', e_badurl: '網址不正確',
+    money: '{1} 元',
+  },
+};
+let lang = 'en';
+function setLanguage(l) { lang = Object.prototype.hasOwnProperty.call(WORDS, l) ? l : 'en'; }
+function tr(key, ...args) {
+  const s = WORDS[lang][key] !== undefined ? WORDS[lang][key] : WORDS.en[key];
+  if (s === undefined) return key;
+  return s.replace(/\{(\d)\}/g, (m, i) => (args[i - 1] === undefined ? m : String(args[i - 1])));
+}
+function num(n) { return n.toLocaleString('en-US'); }
+// NT$10,000,000 or 1000 萬元: Chinese counts whole 萬 (ten thousands).
+function money(n) { return lang === 'zh-TW' && n >= 10000 && n % 10000 === 0 ? num(n / 10000) + ' 萬元' : tr('money', num(n)); }
+
+// The prizes and what each pays. A receipt wins the highest one it can (給獎辦法).
+const PRIZES = { special: 10000000, grand: 2000000, first: 200000, second: 40000, third: 10000, fourth: 4000, fifth: 1000, sixth: 200, extra: 200 };
+// Matching the last N digits of a First Prize number: 8 → first ... 3 → sixth.
+const BY_DIGITS = { 8: 'first', 7: 'second', 6: 'third', 5: 'fourth', 4: 'fifth', 3: 'sixth' };
+
+// A term: the ROC year * 100 + its first (odd) month. 11509 is 115年 9–10月 (Sep–Oct 2026).
+function isTerm(t) { const y = Math.floor(t / 100), m = t % 100; return Number.isInteger(t) && y >= 100 && y <= 299 && m >= 1 && m <= 11 && m % 2 === 1; }
+const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+function termLabel(t) {
+  const y = Math.floor(t / 100), m = t % 100;
+  return lang === 'zh-TW' ? `${y}年 ${m}–${m + 1}月` : `${MONTHS[m - 1]}–${MONTHS[m]} ${y + 1911}`;
+}
+// Dates are 'YYYY-MM-DD' strings (they compare as text).
+function ymd(y, m, d) { return y + '-' + String(m).padStart(2, '0') + '-' + String(d).padStart(2, '0'); }
+function addMonths(y, m, k) { const i = y * 12 + (m - 1) + k; return [Math.floor(i / 12), i % 12 + 1]; }
+// The draw: the 25th of the month after the term ends. The claim period: from the 6th of the
+// next month, three months, to the 5th.
+function drawDay(t) { const [y, m] = addMonths(Math.floor(t / 100) + 1911, t % 100, 2); return ymd(y, m, 25); }
+function claimRange(t) {
+  const [y, m] = addMonths(Math.floor(t / 100) + 1911, t % 100, 3), [y2, m2] = addMonths(y, m, 3);
+  return { from: ymd(y, m, 6), to: ymd(y2, m2, 5) };
+}
+function daysBetween(a, b) {
+  const u = s => Date.UTC(+s.slice(0, 4), +s.slice(5, 7) - 1, +s.slice(8, 10));
+  return Math.round((u(b) - u(a)) / 86400000);
+}
+// Where `today` is in a term's claim period: before it, in it (days: until the last day), or over.
+function claimState(t, today) {
+  const r = claimRange(t);
+  if (today < r.from) return { state: 'before', days: daysBetween(today, r.from), from: r.from, to: r.to };
+  if (today > r.to) return { state: 'over', days: 0, from: r.from, to: r.to };
+  return { state: 'open', days: daysBetween(today, r.to), from: r.from, to: r.to };
+}
+// '115/12/6' (ROC) or 'Dec 6, 2026'.
+function dateText(s) {
+  const y = +s.slice(0, 4), m = +s.slice(5, 7), d = +s.slice(8, 10);
+  return lang === 'zh-TW' ? `${y - 1911}/${m}/${d}` : `${MONTHS[m - 1]} ${d}, ${y}`;
+}
+
+// The numbers from main.cpp, checked again and newest first.
+function normalizeDraws(list) {
+  const ok = (v, n) => typeof v === 'string' && v.length === n && /^\d+$/.test(v);
+  const out = [];
+  for (const d of Array.isArray(list) ? list : []) {
+    if (!d || !isTerm(d.term) || !ok(d.special, 8) || !ok(d.grand, 8) || out.some(x => x.term === d.term)) continue;
+    const first = Array.isArray(d.first) ? d.first.filter(n => ok(n, 8)) : [];
+    const extra = Array.isArray(d.extra) ? d.extra.filter(n => ok(n, 3)) : [];
+    if (!first.length) continue;
+    out.push({ term: d.term, special: d.special, grand: d.grand, first: first.slice(0, 5), extra: extra.slice(0, 5) });
+  }
+  return out.sort((a, b) => b.term - a.term);
+}
+
+// Right after the last 3 digits: 'miss' (no prize, whatever the rest), or 'need' (the first 5
+// digits decide). sure: what it has won already (a Sixth Prize at least); hits: what it matches.
+function quickCheck(d, last3) {
+  const hits = [];
+  if (d.first.some(f => f.slice(-3) === last3)) hits.push('first');
+  if (d.extra.includes(last3)) hits.push('extra');
+  if (d.special.slice(-3) === last3) hits.push('special');
+  if (d.grand.slice(-3) === last3) hits.push('grand');
+  const sure = hits.includes('first') || hits.includes('extra') ? PRIZES.sixth : 0;
+  return { kind: hits.length ? 'need' : 'miss', sure, hits };
+}
+// The prize a whole number wins: { id, amount, digits (matched from the end), against }, or null.
+function prizeOf(d, n) {
+  if (typeof n !== 'string' || !/^\d{8}$/.test(n)) return null;
+  if (n === d.special) return { id: 'special', amount: PRIZES.special, digits: 8, against: d.special };
+  if (n === d.grand) return { id: 'grand', amount: PRIZES.grand, digits: 8, against: d.grand };
+  let best = 0, against = '';
+  for (const f of d.first) {
+    let k = 0;
+    while (k < 8 && n[7 - k] === f[7 - k]) k++;
+    if (k > best) { best = k; against = f; }
+  }
+  if (best >= 3) { const id = BY_DIGITS[best]; return { id, amount: PRIZES[id], digits: best, against }; }
+  if (d.extra.includes(n.slice(-3))) return { id: 'extra', amount: PRIZES.extra, digits: 3, against: n.slice(-3) };
+  return null;
+}
+
+// The record (settings.txt's history): per term, how many receipts were checked and the winning
+// numbers, each maybe claimed. Text: "11509:12:02096005+,28745017;11507:3:" ('+': claimed).
+const MAX_TERMS = 24, MAX_WINS = 50, MAX_CHECKED = 99999;
+function parseHistory(s) {
+  const out = [];
+  for (const part of String(s || '').split(';')) {
+    const m = /^(\d{5}):(\d{1,5}):([\d+,]*)$/.exec(part);
+    if (!m || !isTerm(+m[1]) || out.some(x => x.term === +m[1])) continue;
+    const wins = [];
+    for (const w of m[3].split(',')) {
+      const x = /^(\d{8})(\+?)$/.exec(w);
+      if (x && !wins.some(v => v.n === x[1]) && wins.length < MAX_WINS) wins.push({ n: x[1], claimed: x[2] === '+' });
+    }
+    out.push({ term: +m[1], checked: Math.min(+m[2], MAX_CHECKED), wins });
+  }
+  return prune(out);
+}
+function prune(h) {
+  return h.filter(e => e.checked > 0 || e.wins.length).sort((a, b) => b.term - a.term).slice(0, MAX_TERMS);
+}
+function historyString(h) {
+  return prune(h).map(e => `${e.term}:${e.checked}:${e.wins.map(w => w.n + (w.claimed ? '+' : '')).join(',')}`).join(';');
+}
+function entry(h, term) {
+  let e = h.find(x => x.term === term);
+  if (!e) { e = { term, checked: 0, wins: [] }; h.push(e); }
+  return e;
+}
+function addChecked(h, term, k) { const e = entry(h, term); e.checked = Math.max(0, Math.min(MAX_CHECKED, e.checked + k)); }
+// 'added', 'dup' (that number is in the record already) or 'full'.
+function addWin(h, term, n) {
+  const e = entry(h, term);
+  if (e.wins.some(w => w.n === n)) return 'dup';
+  if (e.wins.length >= MAX_WINS) return 'full';
+  e.wins.push({ n, claimed: false });
+  return 'added';
+}
+function setClaimed(h, term, n, on) { const w = entry(h, term).wins.find(x => x.n === n); if (w) w.claimed = !!on; }
+function removeWin(h, term, n) { const e = entry(h, term); e.wins = e.wins.filter(w => w.n !== n); }
+function clearTerm(h, term) { const e = entry(h, term); e.checked = 0; e.wins = []; }
+// A term's numbers in the record: wins, the amount won (known only with the term's draw), and what
+// is still to claim.
+function termTotals(e, d) {
+  let amount = 0, open = 0;
+  for (const w of e.wins) {
+    const p = d ? prizeOf(d, w.n) : null;
+    if (p) { amount += p.amount; if (!w.claimed) open += p.amount; }
+  }
+  return { checked: e.checked, wins: e.wins.length, amount, open, known: !!d };
+}
+// Everything won and not claimed yet, in terms whose claim period isn't over.
+function unclaimedTotal(h, draws, today) {
+  let sum = 0;
+  for (const e of h) {
+    const d = draws.find(x => x.term === e.term);
+    if (d && claimState(e.term, today).state !== 'over') sum += termTotals(e, d).open;
+  }
+  return sum;
+}
+// main.cpp's error codes ("timeout", "http:404", "net:12002") as words.
+function errorText(code) {
+  const [k, arg] = String(code || '').split(':');
+  return WORDS.en['e_' + k] !== undefined ? tr('e_' + k, arg) : tr('e_net', code);
+}
+// The digits in what was typed or pasted ("AB-1234 5678" → "12345678"); full-width ones count.
+function digitsOf(s) { return String(s || '').replace(/[０-９]/g, c => String.fromCharCode(c.charCodeAt(0) - 0xFEE0)).replace(/\D/g, ''); }
+
+// ---------- page ----------
+const $ = id => document.getElementById(id);
+const host = window.chrome && window.chrome.webview;
+let B = null;   // the boot message
+let D = { draws: [], fetching: false, lastStart: 0, lastEnd: 0, ok: true, error: '', due: 0, next: 0 };
+let H = [];     // the record
+let term = 0;   // the term being checked
+let pend = null;        // the last 3 digits matched something: { last3, q }, waiting for the first 5
+let res = { kind: 'idle' };  // what the result box says
+let undoable = false;   // the last 3-digit miss was counted; deleting its digits takes it back
+let recent = [];        // this term's receipts checked since the window opened, newest first: { n, kind, p }
+const MAX_RECENT = 12;
+let toastTimer = 0, clearTimer = 0, clearArmed = false;
+
+function send(m) {
+  if (host) host.postMessage(m);
+  else if (m === 'ready') setTimeout(() => {
+    receive({ t: 'boot', ui: /^zh/i.test(navigator.language) ? 'zh-TW' : 'en', version: '0.0.0', settings: { lang: 'auto', notify: true, history: '' }, autostart: false, test: false });
+    receive({ t: 'draws', draws: [], fetching: false, lastStart: 0, lastEnd: 0, ok: true, error: '', due: 0, next: 0 });
+  }, 0);
+}
+function toast(text, bad) {
+  const t = $('toast');
+  t.textContent = text;
+  t.classList.toggle('bad', !!bad);
+  t.hidden = false;
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(() => { t.hidden = true; }, 2600);
+}
+function el(tag, cls, text) { const e = document.createElement(tag); if (cls) e.className = cls; if (text !== undefined) e.textContent = text; return e; }
+function today() { const d = new Date(); return ymd(d.getFullYear(), d.getMonth() + 1, d.getDate()); }
+function draw() { return D.draws.find(d => d.term === term) || null; }
+function saveHistory() { send('set:history=' + historyString(H)); }
+// A number with its last `k` digits marked.
+function numEl(n, k, small) {
+  const s = el('span', 'num' + (small ? ' small' : ''), n.slice(0, n.length - k));
+  s.append(el('em', '', n.slice(n.length - k)));
+  return s;
+}
+function timeText(ms) {
+  const d = new Date(ms), hm = String(d.getHours()).padStart(2, '0') + ':' + String(d.getMinutes()).padStart(2, '0');
+  const day = ymd(d.getFullYear(), d.getMonth() + 1, d.getDate());
+  return day === today() ? tr('today', hm) : dateText(day) + ' ' + hm;
+}
+function claimText(t) {
+  const c = claimState(t, today()), a = dateText(c.from), b = dateText(c.to);
+  if (c.state === 'over') return tr('claimOver', b);
+  if (c.state === 'before') return tr('claimBefore', a, b, c.days);
+  return c.days ? tr('claimOpen', a, b, c.days) : tr('claimLast', a, b);
+}
+function recDueText(t) {
+  const c = claimState(t, today());
+  if (c.state === 'over') return tr('recOver');
+  if (c.state === 'before') return tr('recBefore', dateText(c.from));
+  return tr('recDueDays', dateText(c.to), c.days);
+}
+
+// ----- checking -----
+function setResult(r) { res = r; renderResult(); }
+function cancelPending() {
+  pend = null;
+  $('more').hidden = true;
+  $('first5').value = '';
+}
+function focusLast3() { const i = $('last3'); i.focus(); i.select(); }
+function count(k) { addChecked(H, term, k); saveHistory(); renderTally(); renderRecord(); }
+
+function onLast3(e) {
+  const i = $('last3'), d = draw();
+  const digits = digitsOf(i.value);
+  if (!d) { i.value = digits.slice(-3); return; }
+  if (digits.length >= 8) { i.value = digits.slice(-3); undoable = false; fullCheck(digits.slice(-8)); return; }
+  // Deleting the digits of a counted miss takes it back; typing the next number keeps it.
+  const deleting = e && e.inputType && e.inputType.startsWith('delete');
+  if (undoable) { undoable = false; if (deleting) { count(-1); recent.shift(); renderRecent(); } }
+  if (digits.length < 3) {
+    if (digits !== i.value) i.value = digits;
+    if (pend) cancelPending();
+    if (res.kind !== 'idle') setResult({ kind: 'idle' });
+    return;
+  }
+  const last3 = digits.slice(-3);
+  i.value = last3;
+  const q = quickCheck(d, last3);
+  if (q.kind === 'miss') {
+    cancelPending();
+    count(1);
+    undoable = true;
+    addRecent({ n: last3, kind: 'miss' });
+    setResult({ kind: 'miss', n: last3 });
+    i.select();
+    return;
+  }
+  undoable = false;
+  pend = { last3, q };
+  $('tail').textContent = last3;
+  $('first5').value = '';
+  $('more').hidden = false;
+  setResult({ kind: 'need', q });
+  $('first5').focus();
+}
+function onFirst5() {
+  const f = $('first5'), digits = digitsOf(f.value);
+  if (digits.length >= 8 && pend) { f.value = ''; finishPending(digits.slice(-8)); return; }
+  f.value = digits.slice(0, 5);
+  if (f.value.length === 5 && pend) finishPending(f.value + pend.last3);
+}
+function finishPending(n) {
+  cancelPending();
+  $('last3').value = n.slice(-3);
+  fullCheck(n);
+}
+function fullCheck(n) {
+  const d = draw();
+  if (!d) return;
+  cancelPending();
+  const p = prizeOf(d, n);
+  if (!p) {
+    count(1);
+    addRecent({ n, kind: 'miss' });
+    setResult({ kind: 'fullMiss', n });
+  } else {
+    const r = addWin(H, term, n);
+    if (r === 'dup') { addRecent({ n, kind: 'dup', p }); setResult({ kind: 'dup', n, p }); }
+    else { addChecked(H, term, 1); saveHistory(); renderTally(); renderRecord(); addRecent({ n, kind: 'win', p }); setResult({ kind: 'win', n, p }); }
+  }
+  focusLast3();
+}
+
+function renderResult() {
+  const box = $('result'), d = draw();
+  let t = '', s = '', cls = res.kind;
+  if (res.kind === 'idle') { t = tr('rIdleT'); s = tr('rIdleS'); }
+  else if (res.kind === 'miss') { t = tr('rMissT'); s = tr('rMissS', res.n); }
+  else if (res.kind === 'need') {
+    const q = res.q;
+    if (q.sure) { t = tr('rSureT', money(q.sure)); s = tr('rSureS'); }
+    else { t = tr('rMaybeT', q.hits.map(h => tr('p_' + h)).join(tr('or'))); s = tr('rMaybeS'); }
+  } else if (res.kind === 'win') {
+    t = tr('rWinT', tr('p_' + res.p.id), money(res.p.amount));
+    const c = claimState(term, today());
+    s = c.state === 'over' ? tr('rWinOverS', res.n, dateText(c.to)) : tr('rWinS', res.n, dateText(c.from), dateText(c.to));
+  } else if (res.kind === 'fullMiss') { cls = 'miss'; t = tr('rFullMissT'); s = tr('rFullMissS', res.n); }
+  else if (res.kind === 'dup') { t = tr('rDupT'); s = tr('rDupS', res.n, tr('p_' + res.p.id)); }
+  if (!d) { cls = 'idle'; t = tr('noDraws'); s = ''; }
+  box.className = 'result ' + cls;
+  $('resT').textContent = t;
+  $('resS').textContent = s;
+}
+function addRecent(r) { recent.unshift(r); recent.length = Math.min(recent.length, MAX_RECENT); renderRecent(); }
+function renderRecent() {
+  $('recent').hidden = !recent.length;
+  $('chips').replaceChildren(...recent.map(r => {
+    const c = el('span', 'chip' + (r.kind === 'win' ? ' won' : ''));
+    c.append(numEl(r.n, r.p ? r.p.digits : 0, true), el('span', '', r.kind === 'miss' ? tr('chipMiss') : r.kind === 'dup' ? tr('chipDup') : tr('p_' + r.p.id) + ' ' + money(r.p.amount)));
+    return c;
+  }));
+}
+function renderTally() {
+  const e = H.find(x => x.term === term), d = draw();
+  if (!e || (!e.checked && !e.wins.length)) $('tally').textContent = tr('tallyNone');
+  else { const x = termTotals(e, d); $('tally').textContent = tr('tally', num(x.checked), num(x.wins), money(x.amount)); }
+  $('clearTerm').hidden = !e || (!e.checked && !e.wins.length);
+  $('clearTerm').textContent = tr(clearArmed ? 'clearAsk' : 'clearTerm');
+  $('clearTerm').classList.toggle('armed', clearArmed);
+}
+
+// ----- the cards -----
+function renderTermSelect() {
+  const sel = $('term');
+  sel.replaceChildren();
+  for (const d of D.draws) {
+    const c = claimState(d.term, today());
+    const note = c.state === 'over' ? tr('recOver') : c.state === 'before' ? tr('recBefore', dateText(c.from)) : tr('recDue', dateText(c.to));
+    sel.append(new Option(termLabel(d.term) + ' · ' + note, String(d.term)));
+  }
+  sel.value = String(term);
+  sel.disabled = !D.draws.length;
+}
+function renderNumbers() {
+  const box = $('numbers'), d = draw();
+  const h = el('h3');
+  h.append(el('span', '', tr('hNumbers') + (d ? ' · ' + termLabel(d.term) : '')));
+  if (d) {
+    const b = el('button', 'btn', tr('official'));
+    b.id = 'official';
+    b.onclick = () => send('open:' + d.term);
+    h.append(b);
+  }
+  box.replaceChildren(h);
+  if (!d) { box.append(el('p', 'note', tr('noDraws'))); return; }
+  const c = claimState(d.term, today());
+  box.append(el('p', 'meta' + (c.state === 'over' ? ' over' : ''), tr('drawnOn', dateText(drawDay(d.term))) + ' · ' + claimText(d.term)));
+  const t = el('table');
+  const row = (id, ns, rule) => ns.forEach((n, i) => {
+    const r = el('tr');
+    r.append(el('td', '', i ? '' : tr('p_' + id)));
+    const c1 = el('td');
+    c1.append(numEl(n, 3));
+    r.append(c1, el('td', 'r', i ? '' : money(PRIZES[id])), el('td', 'sub', i ? '' : rule));
+    t.append(r);
+  });
+  row('special', [d.special], tr('rule8'));
+  row('grand', [d.grand], tr('rule8'));
+  row('first', d.first, tr('rule8'));
+  if (d.extra.length) row('extra', d.extra, tr('ruleExtra'));
+  box.append(t);
+  const rules = el('div', 'rules');
+  for (const k of [7, 6, 5, 4, 3]) rules.append(el('span', '', tr('p_' + BY_DIGITS[k])), el('span', '', money(PRIZES[BY_DIGITS[k]])), el('span', '', tr('ruleFirst', k)));
+  box.append(rules, el('p', 'note', tr('rulesNote', money(PRIZES.third))));
+}
+function renderRecord() {
+  const box = $('record'), list = prune(H.slice()), now = today();
+  const h = el('h3', '', tr('hRecord'));
+  const open = unclaimedTotal(list, D.draws, now);
+  if (open) h.append(el('span', 'right', tr('unclaimed', money(open))));
+  box.replaceChildren(h);
+  if (!list.length) { box.append(el('p', 'note', tr('recEmpty'))); return; }
+  for (const e of list) {
+    const d = D.draws.find(x => x.term === e.term), x = termTotals(e, d), c = claimState(e.term, now);
+    const rec = el('div', 'rec' + (e.term === term ? ' current' : ''));
+    const head = el('div', 'rechead');
+    head.dataset.term = String(e.term);
+    head.append(el('b', '', termLabel(e.term)), el('span', '', tr('recHead', num(x.checked), num(x.wins), x.known ? money(x.amount) : tr('unknownPrize'))),
+      el('span', 'due' + (c.state === 'over' ? ' over' : ''), recDueText(e.term)));
+    head.onclick = () => selectTerm(e.term);
+    rec.append(head);
+    for (const w of e.wins) {
+      const p = d ? prizeOf(d, w.n) : null;
+      const row = el('div', 'wrow' + (w.claimed ? ' done' : ''));
+      row.append(numEl(w.n, p ? p.digits : 0, true), el('span', 'pz', p ? tr('p_' + p.id) : tr('unknownPrize')), el('span', 'amt', p ? money(p.amount) : tr('unknownPrize')));
+      const lab = el('label'), cb = el('input');
+      cb.type = 'checkbox';
+      cb.checked = w.claimed;
+      cb.dataset.win = e.term + ':' + w.n;
+      cb.onchange = () => { setClaimed(H, e.term, w.n, cb.checked); saveHistory(); renderRecord(); };
+      lab.append(cb, document.createTextNode(tr('claimed')));
+      const x2 = el('button', 'btn x', '×');
+      x2.title = tr('remove');
+      x2.setAttribute('aria-label', tr('remove'));
+      x2.dataset.remove = e.term + ':' + w.n;
+      x2.onclick = () => { removeWin(H, e.term, w.n); H = prune(H); saveHistory(); renderRecord(); renderTally(); };
+      row.append(lab, x2);
+      rec.append(row);
+    }
+    box.append(rec);
+  }
+}
+function renderSettings() {
+  const on = !!(B && B.settings.notify);
+  $('notify').checked = on;
+  $('autostart').checked = !!(B && B.autostart);
+  $('autostart').disabled = !on;
+  $('autostartRow').classList.toggle('off', !on);
+}
+function renderStatus() {
+  const s = $('status');
+  let text;
+  if (D.fetching) text = tr('stChecking');
+  else if (!D.lastEnd) text = tr('stNever');
+  else if (D.ok) text = tr('stOk', timeText(D.lastEnd));
+  else text = tr('stFail', errorText(D.error), timeText(D.lastEnd));
+  const latest = D.draws.length ? D.draws[0].term : 0;
+  if (D.due && latest && D.due > latest) text += ' · ' + tr('stAwait', termLabel(D.due));
+  s.textContent = text;
+  s.classList.toggle('bad', !D.fetching && !!D.lastEnd && !D.ok);
+  $('checkNow').disabled = D.fetching;
+  $('foot').textContent = tr('foot', B ? B.version : '');
+}
+function renderHead() {
+  $('checkTerm').textContent = draw() ? termLabel(term) : '';
+  const w = $('termWarn'), d = draw();
+  const c = d ? claimState(term, today()) : null;
+  w.hidden = !c || c.state === 'open';
+  if (c && c.state !== 'open') w.textContent = claimText(term);
+  $('last3').disabled = !d;
+}
+function applyLanguage() {
+  document.documentElement.lang = lang;
+  document.title = tr('appName');
+  document.querySelectorAll('[data-t]').forEach(e => { e.textContent = tr(e.dataset.t); });
+}
+function renderAll() { renderTermSelect(); renderHead(); renderResult(); renderTally(); renderRecent(); renderNumbers(); renderRecord(); renderSettings(); renderStatus(); }
+
+function selectTerm(t) {
+  if (!D.draws.some(d => d.term === t)) return;
+  if (t !== term) recent = [];
+  term = t;
+  cancelPending();
+  undoable = false;
+  clearArmed = false;
+  $('last3').value = '';
+  setResult({ kind: 'idle' });
+  renderAll();
+  focusLast3();
+}
+
+function receive(m) {
+  if (m.t === 'boot') {
+    const first = !B;
+    B = m;
+    setLanguage(m.ui);
+    $('lang').value = m.settings.lang;
+    if (first) H = parseHistory(m.settings.history);
+    applyLanguage();
+    renderAll();
+    document.body.classList.remove('loading');
+    if (first) focusLast3();
+  } else if (m.t === 'draws') {
+    const before = D.draws.length ? D.draws[0].term : 0;
+    D = Object.assign({}, m, { draws: normalizeDraws(m.draws) });
+    const latest = D.draws.length ? D.draws[0].term : 0;
+    if (!D.draws.some(d => d.term === term)) { term = latest; cancelPending(); }
+    else if (before && latest > before) toast(tr('newDraw', termLabel(latest)));
+    renderAll();
+    if (!before && latest && B) focusLast3();
+  } else if (m.t === 'focus') {
+    selectTerm(m.term);
+  } else if (m.t === 'toast') {
+    toast(tr(m.key), true);
+  }
+}
+
+$('last3').addEventListener('input', onLast3);
+$('last3').addEventListener('keydown', e => { if (e.key === 'Enter' && pend) { e.preventDefault(); $('first5').focus(); } });
+$('first5').addEventListener('input', onFirst5);
+$('first5').addEventListener('keydown', e => {
+  if (e.key === 'Escape' || (e.key === 'Backspace' && !$('first5').value)) { e.preventDefault(); e.stopPropagation(); cancelPending(); setResult({ kind: 'idle' }); focusLast3(); }
+});
+$('cancel').onclick = () => { cancelPending(); setResult({ kind: 'idle' }); focusLast3(); };
+$('term').onchange = () => selectTerm(+$('term').value);
+$('lang').onchange = () => send('lang:' + $('lang').value);
+$('notify').onchange = () => send('notify:' + ($('notify').checked ? 1 : 0));
+$('autostart').onchange = () => send('autostart:' + ($('autostart').checked ? 1 : 0));
+$('checkNow').onclick = () => send('check');
+$('clearTerm').onclick = () => {
+  if (!clearArmed) {
+    clearArmed = true;
+    clearTimeout(clearTimer);
+    clearTimer = setTimeout(() => { clearArmed = false; renderTally(); }, 3000);
+  } else {
+    clearArmed = false;
+    clearTerm(H, term);
+    H = prune(H);
+    undoable = false;
+    recent = [];
+    renderRecent();
+    saveHistory();
+    renderRecord();
+  }
+  renderTally();
+};
+document.addEventListener('keydown', e => {
+  if (e.key === 'F5' || (e.ctrlKey && /^[rpfgu]$/i.test(e.key))) { e.preventDefault(); return; }
+  const tag = document.activeElement ? document.activeElement.tagName : '';
+  if (e.key === 'Escape' && tag !== 'SELECT') { cancelPending(); setResult({ kind: 'idle' }); $('last3').value = ''; focusLast3(); return; }
+  if (/^\d$/.test(e.key) && !e.ctrlKey && !e.altKey && tag !== 'INPUT' && tag !== 'SELECT') (pend ? $('first5') : $('last3')).focus();
+});
+document.addEventListener('dragover', e => e.preventDefault());
+document.addEventListener('drop', e => e.preventDefault());
+if (host) host.addEventListener('message', e => receive(e.data));
+send('ready');
+</script>
+</body>
+</html>
